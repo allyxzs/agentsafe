@@ -476,7 +476,8 @@ configuration it cannot resolve is `ACTIONS_GATEWAY_CONFIG_INVALID`, naming the 
 Writes a starter policy, `policy.yaml` unless `--out` names another file, with comments that say how
 to change it. `--preset` chooses it: `coding` (database, GitHub and shell tools), `infrastructure`
 (kubectl, terraform, helm and cloud CLIs), `support` (Slack, email and tickets), `database`
-(hosted database MCP servers such as Supabase and Neon), `payments` or `strict`
+(hosted database MCP servers such as Supabase and Neon), `tracker` (issue-tracker MCP servers
+such as Linear and Jira), `payments` or `strict`
 ([Policy presets](../quickstart/presets.md)). With no `--preset` it writes `payments`, the
 demo's thresholds as rules (over 100000 minor units refused, over 10000 or a `DELETE` escalated, the
 rest allowed), and names the others. Another name is refused, listing the presets

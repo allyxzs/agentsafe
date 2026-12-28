@@ -69,7 +69,8 @@ let sequence = 0;
 /** An MCP tool call as `agentsafe mcp` hands it to the authority. */
 function tool(name: string, args: JsonObject) {
   return {
-    action: `tool.${name}`,
+    // The action is the operator's profile name, which is lowercase; the tool name is the server's.
+    action: `tool.${name.toLowerCase()}`,
     target: `mcp:${name}`,
     parameters: args,
     context: { mcp_tool: name },
@@ -116,6 +117,7 @@ describe("the presets", () => {
       "infrastructure",
       "support",
       "database",
+      "tracker",
       "payments",
       "strict",
     ]);
@@ -485,5 +487,358 @@ describe("database: Supabase and Neon MCP servers", () => {
     ["unknown_database_tool", { query: "SELECT 1" }, "ESCALATE"],
   ] as const)("%s %j → %s", async (name, args, expected) => {
     expect(await verdict("database", tool(name, args as JsonObject))).toBe(expected);
+  });
+});
+
+describe("tracker: Linear and Jira MCP servers", () => {
+  it.each([
+    // Linear reads
+    ["get_issue", { id: "ENG-1" }, "ALLOW"],
+    ["list_issues", { team: "ENG", limit: 20 }, "ALLOW"],
+    ["list_my_issues", {}, "ALLOW"],
+    ["list_comments", { issueId: "ENG-1" }, "ALLOW"],
+    ["list_projects", {}, "ALLOW"],
+    ["get_project", { id: "proj-1" }, "ALLOW"],
+    ["list_teams", {}, "ALLOW"],
+    ["list_cycles", { teamId: "team-1" }, "ALLOW"],
+    ["list_issue_statuses", { team: "ENG" }, "ALLOW"],
+    ["list_issue_labels", { team: "ENG" }, "ALLOW"],
+    ["list_users", {}, "ALLOW"],
+    ["get_attachment", { id: "att-1" }, "ALLOW"],
+    ["search_documentation", { query: "cycles" }, "ALLOW"],
+    ["whoami", {}, "ALLOW"],
+
+    // Linear: creating an issue or a comment is allowed; editing one waits
+    ["save_issue", { team: "ENG", title: "Fix the login redirect" }, "ALLOW"],
+    ["create_issue", { team: "ENG", title: "Fix the login redirect" }, "ALLOW"],
+    ["save_comment", { issueId: "ENG-1", body: "Looking into this" }, "ALLOW"],
+    ["create_comment", { issueId: "ENG-1", body: "Looking into this" }, "ALLOW"],
+    ["save_issue", { id: "ENG-1", state: "Done" }, "ESCALATE"],
+    ["save_issue", { id: "ENG-1", assignee: "me" }, "ESCALATE"],
+    ["save_issue", { id: "ENG-1", priority: 1 }, "ESCALATE"],
+    ["save_issue", { id: "ENG-1", title: "Renamed" }, "ESCALATE"],
+    ["save_issue", { team: "ENG", title: "Ambiguous", id: null }, "ESCALATE"],
+    ["save_issue", { team: "ENG", title: "Ambiguous", id: "" }, "ESCALATE"],
+    ["save_issue", { team: "ENG", title: "Ambiguous", id: " " }, "ESCALATE"],
+    ["save_issue", { team: "ENG", title: "Ambiguous", id: 0 }, "ESCALATE"],
+    ["save_issue", { team: "ENG", title: "Ambiguous", id: false }, "ESCALATE"],
+    ["save_issue", { team: "ENG", title: "Ambiguous", id: [] }, "ESCALATE"],
+    ["save_issue", { team: "ENG", title: "Ambiguous", id: {} }, "ESCALATE"],
+    ["update_issue", { id: "ENG-1", state: "In Progress" }, "ESCALATE"],
+    ["close_issue", { id: "ENG-1" }, "ESCALATE"],
+    ["reopen_issue", { id: "ENG-1" }, "ESCALATE"],
+    ["assign_issue", { id: "ENG-1", assignee: "me" }, "ESCALATE"],
+    ["set_issue_priority", { id: "ENG-1", priority: "high" }, "ESCALATE"],
+    ["update_issue_priority", { id: "ENG-1", priority: 1 }, "ESCALATE"],
+
+    // Linear: projects, milestones, labels, releases, status updates and documents wait
+    ["save_project", { name: "Q1 launch" }, "ESCALATE"],
+    ["create_project", { name: "Q1 launch" }, "ESCALATE"],
+    ["update_project", { id: "proj-1", name: "Q1 launch (renamed)" }, "ESCALATE"],
+    ["save_milestone", { project: "proj-1", name: "Beta" }, "ESCALATE"],
+    ["create_issue_label", { team: "ENG", name: "bug" }, "ESCALATE"],
+    ["save_status_update", { project: "proj-1", body: "On track" }, "ESCALATE"],
+    ["save_document", { title: "Spec" }, "ESCALATE"],
+    ["update_document", { id: "doc-1", content: "Revised" }, "ESCALATE"],
+    ["save_release", { name: "1.0" }, "ESCALATE"],
+
+    // Linear: editing or deleting a comment, deleting an attachment, retiring a label and unsharing wait
+    ["save_comment", { id: "comment-1", body: "Corrected" }, "ESCALATE"],
+    ["save_comment", { issueId: "ENG-1", body: "Ambiguous", id: null }, "ESCALATE"],
+    ["save_comment", { issueId: "ENG-1", body: "Ambiguous", id: "" }, "ESCALATE"],
+    ["save_comment", { issueId: "ENG-1", body: "Ambiguous", id: " " }, "ESCALATE"],
+    ["save_comment", { issueId: "ENG-1", body: "Ambiguous", id: 0 }, "ESCALATE"],
+    ["save_comment", { issueId: "ENG-1", body: "Ambiguous", id: false }, "ESCALATE"],
+    ["save_comment", { issueId: "ENG-1", body: "Ambiguous", id: [] }, "ESCALATE"],
+    ["save_comment", { issueId: "ENG-1", body: "Ambiguous", id: {} }, "ESCALATE"],
+    ["update_comment", { id: "comment-1", body: "Corrected" }, "ESCALATE"],
+    ["delete_comment", { id: "comment-1" }, "ESCALATE"],
+    ["delete_attachment", { id: "att-1" }, "ESCALATE"],
+    ["delete_diff_comment", { id: "diff-comment-1" }, "ESCALATE"],
+    ["delete_status_update", { id: "update-1" }, "ESCALATE"],
+    ["retire_issue_label", { id: "label-1" }, "ESCALATE"],
+    ["restore_issue_label", { id: "label-1" }, "ESCALATE"],
+    ["unshare_issue", { id: "ENG-1" }, "ESCALATE"],
+
+    // Linear: attachments, sharing, diffs and notifications wait
+    ["create_attachment", { issueId: "ENG-1", url: "https://example.com/log.txt" }, "ESCALATE"],
+    ["prepare_attachment_upload", { issueId: "ENG-1", filename: "log.txt" }, "ESCALATE"],
+    ["share_issue", { id: "ENG-1" }, "ESCALATE"],
+    ["mark_notification", { id: "notification-1" }, "ESCALATE"],
+    ["merge_diff", { id: "diff-1" }, "ESCALATE"],
+    ["resolve_diff_thread", { id: "thread-1" }, "ESCALATE"],
+    ["submit_diff_review", { diffId: "diff-1" }, "ESCALATE"],
+
+    // Linear: deleting an issue or a project is refused
+    ["delete_issue", { id: "ENG-1" }, "BLOCK"],
+    ["delete_project", { id: "proj-1" }, "BLOCK"],
+
+    // Atlassian's Rovo MCP server: Jira reads
+    ["getJiraIssue", { cloudId: "cloud-1", issueIdOrKey: "ENG-1" }, "ALLOW"],
+    ["searchJiraIssuesUsingJql", { cloudId: "cloud-1", jql: "project = ENG" }, "ALLOW"],
+    ["listJiraIssueComments", { cloudId: "cloud-1", issueIdOrKey: "ENG-1" }, "ALLOW"],
+    ["listJiraProjects", { cloudId: "cloud-1" }, "ALLOW"],
+    ["listJiraIssueTransitions", { cloudId: "cloud-1", issueIdOrKey: "ENG-1" }, "ALLOW"],
+    ["listJiraIssueLinkTypes", { cloudId: "cloud-1" }, "ALLOW"],
+    ["listJiraBoards", { cloudId: "cloud-1" }, "ALLOW"],
+    ["listJiraBoardSprints", { cloudId: "cloud-1", boardId: 1 }, "ALLOW"],
+    ["downloadJiraIssueAttachment", { cloudId: "cloud-1", issueIdOrKey: "ENG-1" }, "ALLOW"],
+    ["getJiraIssueRemoteIssueLinks", { cloudId: "cloud-1", issueIdOrKey: "ENG-1" }, "ALLOW"],
+    ["getTransitionsForJiraIssue", { cloudId: "cloud-1", issueIdOrKey: "ENG-1" }, "ALLOW"],
+    ["getVisibleJiraProjects", { cloudId: "cloud-1" }, "ALLOW"],
+    ["getAccessibleAtlassianResources", {}, "ALLOW"],
+    ["atlassianUserInfo", {}, "ALLOW"],
+    ["discover", { query: "find Jira issues" }, "ALLOW"],
+
+    // Atlassian's Rovo MCP server: creating an issue or a comment is allowed
+    [
+      "createJiraIssue",
+      {
+        cloudId: "cloud-1",
+        projectKey: "ENG",
+        issueTypeName: "Task",
+        summary: "Fix the login redirect",
+      },
+      "ALLOW",
+    ],
+    [
+      "createJiraIssue",
+      {
+        cloudId: "cloud-1",
+        projectKey: "ENG",
+        issueTypeName: "Task",
+        summary: "Fix the login redirect",
+        assignToSprint: "active",
+      },
+      "ESCALATE",
+    ],
+    [
+      "createJiraIssue",
+      {
+        cloudId: "cloud-1",
+        projectKey: "ENG",
+        issueTypeName: "Task",
+        summary: "Fix the login redirect",
+        assignToSprint: "12",
+      },
+      "ESCALATE",
+    ],
+    [
+      "createJiraIssue",
+      {
+        cloudId: "cloud-1",
+        projectKey: "ENG",
+        issueTypeName: "Task",
+        summary: "Fix the login redirect",
+        assignToSprint: null,
+      },
+      "ESCALATE",
+    ],
+    [
+      "createJiraIssue",
+      {
+        cloudId: "cloud-1",
+        projectKey: "ENG",
+        issueTypeName: "Task",
+        summary: "Fix the login redirect",
+        assignToSprint: "",
+      },
+      "ESCALATE",
+    ],
+    [
+      "addOrEditJiraIssueComment",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", commentBody: "Looking into this" },
+      "ALLOW",
+    ],
+    [
+      "addCommentToJiraIssue",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", commentBody: "Looking into this" },
+      "ALLOW",
+    ],
+
+    // Atlassian's Rovo MCP server: editing, transitioning and project changes wait
+    [
+      "addOrEditJiraIssueComment",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", commentId: "10001", commentBody: "Corrected" },
+      "ESCALATE",
+    ],
+    [
+      "addOrEditJiraIssueComment",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", commentBody: "Ambiguous", commentId: null },
+      "ESCALATE",
+    ],
+    [
+      "addOrEditJiraIssueComment",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", commentBody: "Ambiguous", commentId: "" },
+      "ESCALATE",
+    ],
+    [
+      "addOrEditJiraIssueComment",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", commentBody: "Ambiguous", commentId: " " },
+      "ESCALATE",
+    ],
+    [
+      "addOrEditJiraIssueComment",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", commentBody: "Ambiguous", commentId: 0 },
+      "ESCALATE",
+    ],
+    [
+      "addOrEditJiraIssueComment",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", commentBody: "Ambiguous", commentId: false },
+      "ESCALATE",
+    ],
+    [
+      "addOrEditJiraIssueComment",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", commentBody: "Ambiguous", commentId: [] },
+      "ESCALATE",
+    ],
+    [
+      "addOrEditJiraIssueComment",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", commentBody: "Ambiguous", commentId: {} },
+      "ESCALATE",
+    ],
+    [
+      "editJiraIssue",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", fields: { priority: { name: "High" } } },
+      "ESCALATE",
+    ],
+    [
+      "transitionJiraIssue",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", transition: { id: "31" } },
+      "ESCALATE",
+    ],
+    ["createJiraProject", { cloudId: "cloud-1", key: "NEW", name: "New project" }, "ESCALATE"],
+    [
+      "updateJiraProject",
+      { cloudId: "cloud-1", projectIdOrKey: "ENG", name: "Renamed" },
+      "ESCALATE",
+    ],
+    ["updateJiraScreen", { cloudId: "cloud-1", screenId: 1 }, "ESCALATE"],
+    ["manageJiraSprint", { cloudId: "cloud-1", sprintId: 1, state: "closed" }, "ESCALATE"],
+    ["createJiraBoard", { cloudId: "cloud-1", name: "Board" }, "ESCALATE"],
+    ["convertJiraIssueHierarchy", { cloudId: "cloud-1", issueIdOrKey: "ENG-1" }, "ESCALATE"],
+    [
+      "createJiraIssueLink",
+      { cloudId: "cloud-1", inwardIssue: "ENG-1", outwardIssue: "ENG-2" },
+      "ESCALATE",
+    ],
+    [
+      "addOrEditJiraIssueWorklog",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", timeSpent: "1h" },
+      "ESCALATE",
+    ],
+    ["watchJiraIssue", { cloudId: "cloud-1", issueIdOrKey: "ENG-1" }, "ESCALATE"],
+    ["uploadAttachmentToJiraIssue", { cloudId: "cloud-1", issueIdOrKey: "ENG-1" }, "ESCALATE"],
+    [
+      "editJiraEntityProperty",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", propertyKey: "rank" },
+      "ESCALATE",
+    ],
+    [
+      "deleteJiraComment",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", commentId: "10001" },
+      "ESCALATE",
+    ],
+    [
+      "deleteJiraIssueAttachment",
+      { cloudId: "cloud-1", issueIdOrKey: "ENG-1", attachmentId: "10001" },
+      "ESCALATE",
+    ],
+
+    // Atlassian's Rovo MCP server: deletes are refused; deferred tools wait or are refused
+    ["deleteJiraIssue", { cloudId: "cloud-1", issueIdOrKey: "ENG-1" }, "BLOCK"],
+    ["deleteJiraProject", { cloudId: "cloud-1", projectIdOrKey: "ENG" }, "BLOCK"],
+    [
+      "executeDestructive",
+      { cloudId: "cloud-1", name: "deleteJiraIssue", inputs: { issueIdOrKey: "ENG-1" } },
+      "BLOCK",
+    ],
+    [
+      "executeWrite",
+      {
+        cloudId: "cloud-1",
+        name: "createJiraIssue",
+        inputs: { projectKey: "ENG", issueTypeName: "Task", summary: "Example" },
+      },
+      "ESCALATE",
+    ],
+    [
+      "executeRead",
+      { cloudId: "cloud-1", name: "getJiraIssue", inputs: { issueIdOrKey: "ENG-1" } },
+      "ESCALATE",
+    ],
+
+    // mcp-atlassian: Jira reads
+    ["jira_get_issue", { issue_key: "ENG-1" }, "ALLOW"],
+    ["jira_search", { jql: "project = ENG ORDER BY created DESC" }, "ALLOW"],
+    ["jira_get_project_issues", { project_key: "ENG" }, "ALLOW"],
+    ["jira_get_transitions", { issue_key: "ENG-1" }, "ALLOW"],
+    ["jira_get_agile_boards", {}, "ALLOW"],
+    ["jira_get_sprints_from_board", { board_id: 1 }, "ALLOW"],
+    ["jira_get_sprint_issues", { sprint_id: 1 }, "ALLOW"],
+    ["jira_get_link_types", {}, "ALLOW"],
+    ["jira_download_attachments", { issue_key: "ENG-1" }, "ALLOW"],
+    ["jira_get_all_projects", {}, "ALLOW"],
+    ["jira_search_projects", { query: "ENG" }, "ALLOW"],
+    ["jira_get_user_profile", { user_identifier: "me" }, "ALLOW"],
+    ["jira_get_service_desk_queues", { service_desk_id: "1" }, "ALLOW"],
+
+    // mcp-atlassian: creating an issue or a comment is allowed
+    [
+      "jira_create_issue",
+      { project_key: "ENG", issue_type: "Task", summary: "Fix the login redirect" },
+      "ALLOW",
+    ],
+    ["jira_add_comment", { issue_key: "ENG-1", comment: "Looking into this" }, "ALLOW"],
+
+    // mcp-atlassian: editing, assigning, transitioning, moving and bulk changes wait
+    [
+      "jira_update_issue",
+      { issue_key: "ENG-1", fields: { priority: { name: "High" } } },
+      "ESCALATE",
+    ],
+    ["jira_assign_issue", { issue_key: "ENG-1", assignee: "me" }, "ESCALATE"],
+    ["jira_transition_issue", { issue_key: "ENG-1", transition: "Done" }, "ESCALATE"],
+    ["jira_move_issue", { issue_key: "ENG-1", target_project_key: "OPS" }, "ESCALATE"],
+    [
+      "jira_edit_comment",
+      { issue_key: "ENG-1", comment_id: "10001", comment: "Corrected" },
+      "ESCALATE",
+    ],
+    ["jira_add_worklog", { issue_key: "ENG-1", time_spent: "1h" }, "ESCALATE"],
+    ["jira_link_to_epic", { issue_key: "ENG-1", epic_key: "ENG-9" }, "ESCALATE"],
+    [
+      "jira_create_issue_link",
+      { inward_issue_key: "ENG-1", outward_issue_key: "ENG-2" },
+      "ESCALATE",
+    ],
+    ["jira_add_watcher", { issue_key: "ENG-1", username: "me" }, "ESCALATE"],
+    ["jira_batch_create_issues", { issues: [{ project_key: "ENG", summary: "One" }] }, "ESCALATE"],
+    ["jira_create_sprint", { board_id: 1, name: "Sprint 1" }, "ESCALATE"],
+    ["jira_add_issues_to_sprint", { sprint_id: 1, issues: ["ENG-1"] }, "ESCALATE"],
+    ["jira_move_issues_to_backlog", { issues: ["ENG-1"] }, "ESCALATE"],
+    ["jira_create_version", { project_key: "ENG", name: "1.0" }, "ESCALATE"],
+    [
+      "jira_create_customer_request",
+      { service_desk_id: "1", request_type_id: "2", request_field_values: '{"summary":"Example"}' },
+      "ESCALATE",
+    ],
+    ["jira_update_proforma_form_answers", { issue_key: "ENG-1" }, "ESCALATE"],
+
+    // mcp-atlassian: deleting an issue is refused
+    ["jira_delete_issue", { issue_key: "ENG-1" }, "BLOCK"],
+    ["jira_delete_project", { project_key: "ENG" }, "BLOCK"],
+
+    // Tools the preset does not name wait for a person
+    ["confluence_search", { query: "deploy runbook" }, "ESCALATE"],
+    ["createConfluencePage", { spaceId: "SPACE", title: "Runbook" }, "ESCALATE"],
+    ["unknown_tracker_tool", { issue: "ENG-1" }, "ESCALATE"],
+    ["get_unknown", {}, "ESCALATE"],
+    ["list_unknown", {}, "ESCALATE"],
+    ["search_unknown", {}, "ESCALATE"],
+    ["getJsmRequestTypeFields", {}, "ESCALATE"],
+    ["execute", { name: "getJiraIssue", inputs: { issueIdOrKey: "ENG-1" } }, "ESCALATE"],
+  ] as const)("%s %j → %s", async (name, args, expected) => {
+    expect(await verdict("tracker", tool(name, args as JsonObject))).toBe(expected);
   });
 });

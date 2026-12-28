@@ -31,6 +31,7 @@ export const POLICY_PRESETS = [
   "infrastructure",
   "support",
   "database",
+  "tracker",
   "payments",
   "strict",
 ] as const;
@@ -45,6 +46,7 @@ export const POLICY_PRESET_SUMMARIES: Readonly<Record<PolicyPreset, string>> = {
   infrastructure: "an agent running kubectl, terraform and cloud CLIs",
   support: "a support or operations agent with Slack, email and ticket tools",
   database: "an agent using a hosted database MCP server such as Supabase or Neon",
+  tracker: "an agent working tickets through Linear or Jira MCP servers",
   payments: "the demo's refund thresholds",
   strict: "reads only; deletes and shell refused; every other write waits for a person",
 };
@@ -64,6 +66,8 @@ export function presetPolicy(preset: PolicyPreset): string {
       return supportPolicy();
     case "database":
       return databasePolicy();
+    case "tracker":
+      return trackerPolicy();
     case "payments":
       return starterPolicy();
     case "strict":
@@ -829,6 +833,423 @@ function databasePolicy(): string {
           "list_slow_queries",
           "search_docs",
           "get_doc",
+        ]),
+      }),
+    ].join("")
+  );
+}
+
+/** Linear's hosted MCP server: tools that only read. */
+const LINEAR_READ_TOOLS = [
+  "extract_images",
+  "get_agent_skill",
+  "get_attachment",
+  "get_diff",
+  "get_diff_threads",
+  "get_document",
+  "get_initiative",
+  "get_issue",
+  "get_issue_status",
+  "get_milestone",
+  "get_notifications",
+  "get_project",
+  "get_release",
+  "get_release_note",
+  "get_status_updates",
+  "get_team",
+  "get_template",
+  "get_triage_responsibility",
+  "get_user",
+  "get_workspace",
+  "list_agent_skills",
+  "list_comments",
+  "list_custom_views",
+  "list_cycles",
+  "list_diffs",
+  "list_documents",
+  "list_initiative_labels",
+  "list_initiatives",
+  "list_issue_labels",
+  "list_issue_statuses",
+  "list_issues",
+  "list_milestones",
+  "list_my_issues",
+  "list_project_labels",
+  "list_projects",
+  "list_release_notes",
+  "list_release_pipelines",
+  "list_releases",
+  "list_teams",
+  "list_templates",
+  "list_users",
+  "search_documentation",
+  "whoami",
+] as const;
+
+/** Atlassian's Rovo MCP server: Jira read tools, the v2 names and the v1 names still in use. */
+const ATLASSIAN_READ_TOOLS = [
+  "atlassianUserInfo",
+  "discover",
+  "downloadJiraIssueAttachment",
+  "getAccessibleAtlassianResources",
+  "getIssueLinkTypes",
+  "getJiraBoardConfig",
+  "getJiraBoardIssueData",
+  "getJiraBoardSprintData",
+  "getJiraCurrentUser",
+  "getJiraEntityProperty",
+  "getJiraIssue",
+  "getJiraIssueRemoteIssueLinks",
+  "getJiraIssueTypeMetaWithFields",
+  "getJiraProjectVersionRelatedWork",
+  "getJiraProjectVersions",
+  "getJiraScreen",
+  "getJiraUser",
+  "getJiraWorkflowEditorLink",
+  "getJiraWorkflows",
+  "getTransitionsForJiraIssue",
+  "getVisibleJiraProjects",
+  "listJiraBoardSprints",
+  "listJiraBoards",
+  "listJiraDashboards",
+  "listJiraFilters",
+  "listJiraIssueAssignableUsers",
+  "listJiraIssueChangelogs",
+  "listJiraIssueComments",
+  "listJiraIssueLinkTypes",
+  "listJiraIssueRemoteIssueLinks",
+  "listJiraIssueTransitions",
+  "listJiraIssueWorklogs",
+  "listJiraProjectComponents",
+  "listJiraProjectIssueTypesMetadata",
+  "listJiraProjects",
+  "listJiraStatuses",
+  "lookupJiraAccountId",
+  "searchJiraIssuesUsingJql",
+] as const;
+
+/** The community mcp-atlassian server: Jira read tools. */
+const MCP_ATLASSIAN_READ_TOOLS = [
+  "jira_batch_get_changelogs",
+  "jira_download_attachments",
+  "jira_get_agile_boards",
+  "jira_get_all_projects",
+  "jira_get_board_issues",
+  "jira_get_create_fields",
+  "jira_get_cross_project_dependencies",
+  "jira_get_field_options",
+  "jira_get_issue",
+  "jira_get_issue_dates",
+  "jira_get_issue_development_info",
+  "jira_get_issue_images",
+  "jira_get_issue_proforma_forms",
+  "jira_get_issue_sla",
+  "jira_get_issue_watchers",
+  "jira_get_issues_development_info",
+  "jira_get_link_types",
+  "jira_get_proforma_form_details",
+  "jira_get_project_components",
+  "jira_get_project_epic_hierarchy",
+  "jira_get_project_fields",
+  "jira_get_project_issue_types",
+  "jira_get_project_issues",
+  "jira_get_project_versions",
+  "jira_get_queue_issues",
+  "jira_get_request_type_fields",
+  "jira_get_request_types",
+  "jira_get_service_desk_for_project",
+  "jira_get_service_desk_queues",
+  "jira_get_sprint_issues",
+  "jira_get_sprints_from_board",
+  "jira_get_transitions",
+  "jira_get_user_profile",
+  "jira_get_worklog",
+  "jira_search",
+  "jira_search_assignable_users",
+  "jira_search_fields",
+  "jira_search_projects",
+] as const;
+
+/** Tools that create an issue, when the server has a separate create tool. */
+const TRACKER_ISSUE_CREATE_TOOLS = [
+  "create_issue",
+  "createJiraIssue",
+  "jira_create_issue",
+] as const;
+
+/** Tools that add a comment, when the server has a separate add tool. */
+const TRACKER_COMMENT_CREATE_TOOLS = [
+  "addCommentToJiraIssue",
+  "create_comment",
+  "jira_add_comment",
+] as const;
+
+/** Tools that always change an existing issue: fields, status, assignee, priority or position. */
+const TRACKER_ISSUE_UPDATE_TOOLS = [
+  "assign_issue",
+  "close_issue",
+  "editJiraIssue",
+  "jira_assign_issue",
+  "jira_move_issue",
+  "jira_transition_issue",
+  "jira_update_issue",
+  "reopen_issue",
+  "set_issue_priority",
+  "transitionJiraIssue",
+  "update_issue",
+  "update_issue_priority",
+] as const;
+
+/** Projects, workflows, milestones, labels, releases, status updates and documents. */
+const TRACKER_PROJECT_TOOLS = [
+  "create_document",
+  "create_initiative_label",
+  "create_issue_label",
+  "create_milestone",
+  "create_project",
+  "createJiraProject",
+  "jira_create_project",
+  "jira_update_project",
+  "save_document",
+  "save_initiative",
+  "save_initiative_label",
+  "save_issue_label",
+  "save_milestone",
+  "save_project",
+  "save_project_label",
+  "save_release",
+  "save_release_note",
+  "save_status_update",
+  "update_document",
+  "update_milestone",
+  "update_project",
+  "updateJiraProject",
+  "updateJiraScreen",
+] as const;
+
+/** Bulk creation, bulk moves, sprints, versions, boards and hierarchy changes. */
+const TRACKER_BULK_TOOLS = [
+  "convertJiraIssueHierarchy",
+  "createJiraBoard",
+  "jira_add_issues_to_sprint",
+  "jira_batch_create_issues",
+  "jira_batch_create_versions",
+  "jira_create_sprint",
+  "jira_create_version",
+  "jira_move_issues_to_backlog",
+  "jira_update_sprint",
+  "jira_update_version",
+  "manageJiraProjectVersion",
+  "manageJiraProjectVersionRelatedWork",
+  "manageJiraSprint",
+] as const;
+
+/** Tools that edit an existing comment. */
+const TRACKER_COMMENT_EDIT_TOOLS = [
+  "edit_comment",
+  "editJiraIssueComment",
+  "jira_edit_comment",
+  "update_comment",
+] as const;
+
+/** Tools that delete a comment or attachment, retire or restore a label, or unshare an issue. */
+const TRACKER_RETRACT_TOOLS = [
+  "delete_attachment",
+  "delete_comment",
+  "delete_diff_comment",
+  "delete_status_update",
+  "deleteJiraComment",
+  "deleteJiraIssueAttachment",
+  "restore_initiative_label",
+  "restore_issue_label",
+  "restore_project_label",
+  "retire_initiative_label",
+  "retire_issue_label",
+  "retire_project_label",
+  "unshare_issue",
+] as const;
+
+/** Attachments, issue links, watchers, worklogs, diffs, customer requests and form answers. */
+const TRACKER_OTHER_WRITE_TOOLS = [
+  "addOrEditJiraIssueWorklog",
+  "addWorklogToJiraIssue",
+  "create_attachment",
+  "create_attachment_from_upload",
+  "createIssueLink",
+  "createJiraIssueLink",
+  "createJiraIssueRemoteIssueLink",
+  "editJiraEntityProperty",
+  "jira_add_watcher",
+  "jira_add_worklog",
+  "jira_create_customer_request",
+  "jira_create_issue_link",
+  "jira_create_remote_issue_link",
+  "jira_link_to_epic",
+  "jira_remove_issue_link",
+  "jira_remove_watcher",
+  "jira_update_proforma_form_answers",
+  "mark_notification",
+  "merge_diff",
+  "prepare_attachment_upload",
+  "prepare_file_upload",
+  "resolve_diff_thread",
+  "save_diff_comment",
+  "share_issue",
+  "submit_diff_review",
+  "update_diff",
+  "uploadAttachmentToJiraIssue",
+  "watchJiraIssue",
+] as const;
+
+/**
+ * Tools that delete an issue or a project, plus Atlassian's deferred destructive tool, whose inner
+ * tool call the policy cannot inspect.
+ */
+const TRACKER_DELETE_TOOLS = [
+  "delete_issue",
+  "delete_project",
+  "deleteJiraIssue",
+  "deleteJiraProject",
+  "executeDestructive",
+  "jira_delete_issue",
+  "jira_delete_project",
+] as const;
+
+/** Matches a tool when the parameter is present, even if explicitly null. */
+function trackerWithParameter(tools: readonly string[], parameter: string): string {
+  const field = `${PARAMETERS}.${parameter}`;
+  // EXISTS excludes null; EQ null distinguishes it from an omitted field.
+  return `{ all: [${within(TOOL, tools)}, { any: [{ field: ${field}, operator: EXISTS }, { field: ${field}, operator: EQ, value: null }] }] }`;
+}
+
+function trackerPolicy(): string {
+  return (
+    header("tracker", [
+      "For an agent working tickets through Linear's hosted MCP server or a Jira MCP server",
+      "(Atlassian's Rovo remote server or the community mcp-atlassian server). Creating an issue",
+      "and commenting on one are allowed; editing an issue, changing its status, assignee or",
+      "priority, moving, closing or transitioning it, and project or workflow changes wait for a",
+      "person. Creating a Jira issue with assignToSprint also waits. Explicit null identifiers",
+      "wait rather than being treated as absent identifiers on create-or-edit tools.",
+      "Deleting an issue or a project is refused, as is Atlassian's deferred destructive tool.",
+      "Tools this preset does not name wait for a person, including Rovo's separate Confluence,",
+      "Bitbucket and Jira Service Management tools and its deferred executeRead and executeWrite.",
+      "The community server's named Jira Service Management tools follow the Jira read/write rules.",
+      "Check your server's tool names and arguments with agentsafe mcp --discover.",
+    ]) +
+    [
+      rule({
+        comment:
+          "Deleting an issue or a project is refused, as is Atlassian's deferred destructive tool.",
+        id: "tracker-refuse-delete",
+        name: "Refuse deleting an issue or a project",
+        action: "AUTO_REJECT",
+        priority: 900,
+        when: within(TOOL, TRACKER_DELETE_TOOLS),
+      }),
+      rule({
+        comment:
+          "Bulk changes, sprints, versions, boards and hierarchy changes wait, including assigning a newly created Jira issue to a sprint.",
+        id: "tracker-escalate-bulk",
+        name: "A person approves bulk issue changes, sprints, versions, boards and hierarchy changes",
+        action: "ESCALATE",
+        priority: 850,
+        when: {
+          any: [
+            within(TOOL, TRACKER_BULK_TOOLS),
+            trackerWithParameter(["createJiraIssue"], "assignToSprint"),
+          ],
+        },
+      }),
+      rule({
+        comment:
+          "Linear's save_issue updates an existing issue when `id` is given; with no `id` it creates one.",
+        id: "tracker-escalate-issue-update",
+        name: "A person approves changing an issue's fields, status, assignee or priority, or moving, closing or transitioning it",
+        action: "ESCALATE",
+        priority: 800,
+        when: {
+          any: [
+            within(TOOL, TRACKER_ISSUE_UPDATE_TOOLS),
+            trackerWithParameter(["save_issue"], "id"),
+          ],
+        },
+      }),
+      rule({
+        comment:
+          "Projects, workflows, milestones, labels, releases, status updates and documents wait.",
+        id: "tracker-escalate-project",
+        name: "A person approves creating or editing a project, its workflow, milestones, labels or documents",
+        action: "ESCALATE",
+        priority: 800,
+        when: within(TOOL, TRACKER_PROJECT_TOOLS),
+      }),
+      rule({
+        comment:
+          "Linear's save_comment updates an existing comment when `id` is given; Atlassian's addOrEditJiraIssueComment edits when `commentId` is given.",
+        id: "tracker-escalate-comment-edit",
+        name: "A person approves editing an existing comment",
+        action: "ESCALATE",
+        priority: 780,
+        when: {
+          any: [
+            within(TOOL, TRACKER_COMMENT_EDIT_TOOLS),
+            trackerWithParameter(["save_comment"], "id"),
+            trackerWithParameter(["addOrEditJiraIssueComment"], "commentId"),
+          ],
+        },
+      }),
+      rule({
+        comment:
+          "Deleting a comment or attachment, retiring or restoring a label, and unsharing an issue wait.",
+        id: "tracker-escalate-retract",
+        name: "A person approves deleting a comment or attachment, changing a label's state or unsharing an issue",
+        action: "ESCALATE",
+        priority: 770,
+        when: within(TOOL, TRACKER_RETRACT_TOOLS),
+      }),
+      rule({
+        comment:
+          "Attachments, issue links, watchers, worklogs, diffs, customer requests and form answers wait.",
+        id: "tracker-escalate-other-writes",
+        name: "A person approves attachments, issue links, watchers, worklogs and other named writes",
+        action: "ESCALATE",
+        priority: 760,
+        when: within(TOOL, TRACKER_OTHER_WRITE_TOOLS),
+      }),
+      rule({
+        comment:
+          "Linear's save_issue creates when no `id` is given; Jira creation with assignToSprint waits under the sprint rule.",
+        id: "tracker-allow-create-issue",
+        name: "Allow creating an issue",
+        action: "AUTO_APPROVE",
+        priority: 700,
+        when: within(TOOL, ["save_issue", ...TRACKER_ISSUE_CREATE_TOOLS]),
+      }),
+      rule({
+        comment:
+          "Linear's save_comment creates when no `id` is given; Atlassian's addOrEditJiraIssueComment adds when no `commentId` is given.",
+        id: "tracker-allow-comment",
+        name: "Allow adding a comment to an issue",
+        action: "AUTO_APPROVE",
+        priority: 700,
+        when: within(TOOL, [
+          "addOrEditJiraIssueComment",
+          "save_comment",
+          ...TRACKER_COMMENT_CREATE_TOOLS,
+        ]),
+      }),
+      rule({
+        comment:
+          "Named read-only tools of Linear, Atlassian's Jira MCP server and mcp-atlassian; tools not named here wait for a person.",
+        id: "tracker-allow-reads",
+        name: "Allow reading and searching issues, projects, comments, teams, cycles, sprints and metadata",
+        action: "AUTO_APPROVE",
+        priority: 500,
+        when: within(TOOL, [
+          ...LINEAR_READ_TOOLS,
+          ...ATLASSIAN_READ_TOOLS,
+          ...MCP_ATLASSIAN_READ_TOOLS,
         ]),
       }),
     ].join("")
