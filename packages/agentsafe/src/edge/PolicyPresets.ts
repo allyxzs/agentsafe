@@ -1129,8 +1129,10 @@ function trackerPolicy(): string {
       "(Atlassian's Rovo remote server or the community mcp-atlassian server). Creating an issue",
       "and commenting on one are allowed; editing an issue, changing its status, assignee or",
       "priority, moving, closing or transitioning it, and project or workflow changes wait for a",
-      "person. Creating a Jira issue with assignToSprint also waits. Explicit null identifiers",
-      "wait rather than being treated as absent identifiers on create-or-edit tools.",
+      "person. Creating a Jira issue with assignToSprint, or a Linear issue with a cycle, also",
+      "waits. Explicit null identifiers wait rather than being treated as absent identifiers on",
+      "create-or-edit tools. The policy does not read JSON strings, so mcp-atlassian's",
+      "jira_create_issue can still set a sprint through additional_fields.",
       "Deleting an issue or a project is refused, as is Atlassian's deferred destructive tool.",
       "Tools this preset does not name wait for a person, including Rovo's separate Confluence,",
       "Bitbucket and Jira Service Management tools and its deferred executeRead and executeWrite.",
@@ -1149,15 +1151,16 @@ function trackerPolicy(): string {
       }),
       rule({
         comment:
-          "Bulk changes, sprints, versions, boards and hierarchy changes wait, including assigning a newly created Jira issue to a sprint.",
+          "Bulk changes, sprints, cycles, versions, boards and hierarchy changes wait, including assigning a newly created Jira issue to a sprint or a Linear issue to a cycle.",
         id: "tracker-escalate-bulk",
-        name: "A person approves bulk issue changes, sprints, versions, boards and hierarchy changes",
+        name: "A person approves bulk issue changes, sprints, cycles, versions, boards and hierarchy changes",
         action: "ESCALATE",
         priority: 850,
         when: {
           any: [
             within(TOOL, TRACKER_BULK_TOOLS),
             trackerWithParameter(["createJiraIssue"], "assignToSprint"),
+            trackerWithParameter(["save_issue"], "cycle"),
           ],
         },
       }),
@@ -1219,7 +1222,7 @@ function trackerPolicy(): string {
       }),
       rule({
         comment:
-          "Linear's save_issue creates when no `id` is given; Jira creation with assignToSprint waits under the sprint rule.",
+          "Linear's save_issue creates when no `id` and no `cycle` are given; Jira creation with assignToSprint waits under the sprint rule.",
         id: "tracker-allow-create-issue",
         name: "Allow creating an issue",
         action: "AUTO_APPROVE",

@@ -511,6 +511,10 @@ describe("tracker: Linear and Jira MCP servers", () => {
     // Linear: creating an issue or a comment is allowed; editing one waits
     ["save_issue", { team: "ENG", title: "Fix the login redirect" }, "ALLOW"],
     ["create_issue", { team: "ENG", title: "Fix the login redirect" }, "ALLOW"],
+    ["save_issue", { team: "ENG", title: "Fix the login redirect", cycle: "cycle-1" }, "ESCALATE"],
+    ["save_issue", { team: "ENG", title: "Ambiguous", cycle: null }, "ESCALATE"],
+    ["save_issue", { team: "ENG", title: "Ambiguous", cycle: "" }, "ESCALATE"],
+    ["save_issue", { id: "ENG-1", cycle: "cycle-1" }, "ESCALATE"],
     ["save_comment", { issueId: "ENG-1", body: "Looking into this" }, "ALLOW"],
     ["create_comment", { issueId: "ENG-1", body: "Looking into this" }, "ALLOW"],
     ["save_issue", { id: "ENG-1", state: "Done" }, "ESCALATE"],

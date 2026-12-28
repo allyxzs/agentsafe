@@ -161,21 +161,21 @@ for a person.
 For an agent working tickets through Linear's hosted MCP server or a Jira MCP server (Atlassian's
 Rovo remote server or the community `mcp-atlassian` server).
 
-| The agent calls                                                                                                 | Verdict  |
-| --------------------------------------------------------------------------------------------------------------- | -------- |
-| `get_issue`, `list_issues`, `searchJiraIssuesUsingJql`, `jira_search`, `listJiraIssueComments`                  | ALLOW    |
-| `save_issue` with no `id`, `createJiraIssue` without `assignToSprint`, `jira_create_issue`, `create_issue`      | ALLOW    |
-| `save_comment` with no `id`, `addOrEditJiraIssueComment` with no `commentId`, `jira_add_comment`                | ALLOW    |
-| `save_issue` with an `id`, `editJiraIssue`, `transitionJiraIssue`, `jira_update_issue`, `jira_transition_issue` | ESCALATE |
-| `close_issue`, `assign_issue`, `set_issue_priority`, `jira_assign_issue`, `jira_move_issue`                     | ESCALATE |
-| `save_project`, `update_project`, `createJiraProject`, `updateJiraProject`, `updateJiraScreen`                  | ESCALATE |
-| `save_comment` with an `id`, `addOrEditJiraIssueComment` with a `commentId`, `jira_edit_comment`                | ESCALATE |
-| `delete_comment`, `delete_attachment`, `deleteJiraComment`, `unshare_issue`, `retire_issue_label`               | ESCALATE |
-| `createJiraIssueLink`, `jira_add_worklog`, `watchJiraIssue`, `create_attachment`, `mark_notification`           | ESCALATE |
-| `createJiraIssue` with `assignToSprint`                                                                         | ESCALATE |
-| `manageJiraSprint`, `jira_batch_create_issues`, `jira_add_issues_to_sprint`, `convertJiraIssueHierarchy`        | ESCALATE |
-| `delete_issue`, `delete_project`, `deleteJiraIssue`, `jira_delete_issue`, `executeDestructive`                  | BLOCK    |
-| `executeRead`, `executeWrite`, `execute`, any unnamed tool                                                      | ESCALATE |
+| The agent calls                                                                                                           | Verdict  |
+| ------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `get_issue`, `list_issues`, `searchJiraIssuesUsingJql`, `jira_search`, `listJiraIssueComments`                            | ALLOW    |
+| `save_issue` with no `id` and no `cycle`, `createJiraIssue` without `assignToSprint`, `jira_create_issue`, `create_issue` | ALLOW    |
+| `save_comment` with no `id`, `addOrEditJiraIssueComment` with no `commentId`, `jira_add_comment`                          | ALLOW    |
+| `save_issue` with an `id`, `editJiraIssue`, `transitionJiraIssue`, `jira_update_issue`, `jira_transition_issue`           | ESCALATE |
+| `close_issue`, `assign_issue`, `set_issue_priority`, `jira_assign_issue`, `jira_move_issue`                               | ESCALATE |
+| `save_project`, `update_project`, `createJiraProject`, `updateJiraProject`, `updateJiraScreen`                            | ESCALATE |
+| `save_comment` with an `id`, `addOrEditJiraIssueComment` with a `commentId`, `jira_edit_comment`                          | ESCALATE |
+| `delete_comment`, `delete_attachment`, `deleteJiraComment`, `unshare_issue`, `retire_issue_label`                         | ESCALATE |
+| `createJiraIssueLink`, `jira_add_worklog`, `watchJiraIssue`, `create_attachment`, `mark_notification`                     | ESCALATE |
+| `createJiraIssue` with `assignToSprint`, `save_issue` with `cycle`                                                        | ESCALATE |
+| `manageJiraSprint`, `jira_batch_create_issues`, `jira_add_issues_to_sprint`, `convertJiraIssueHierarchy`                  | ESCALATE |
+| `delete_issue`, `delete_project`, `deleteJiraIssue`, `jira_delete_issue`, `executeDestructive`                            | BLOCK    |
+| `executeRead`, `executeWrite`, `execute`, any unnamed tool                                                                | ESCALATE |
 
 Linear's hosted server has no tool that deletes an issue or a project, and Atlassian's published
 Jira tools have no project delete; the preset refuses those names anyway, because community
@@ -184,7 +184,11 @@ tool it runs is not visible to the policy. Linear's `save_issue` and `save_comme
 `addOrEditJiraIssueComment`, both create and edit: the preset allows them when no `id` (or
 `commentId`) is given and escalates them when one is, including explicit null or empty values.
 `createJiraIssue` with `assignToSprint` also waits for a person because it assigns a new issue to a
-sprint. Rovo's `discover` tool is allowed for catalog lookup; its deferred `executeRead` and
+sprint; so does Linear's `save_issue` with a `cycle`, including an explicit null or empty value,
+because it puts a new issue in a cycle or moves one there. The policy does not read JSON strings:
+mcp-atlassian's `jira_create_issue` can also set a sprint through its `additional_fields` argument,
+which the preset does not inspect, so escalate or narrow that tool if sprint assignment matters.
+Rovo's `discover` tool is allowed for catalog lookup; its deferred `executeRead` and
 `executeWrite`, legacy `execute`, separate Confluence, Bitbucket and Jira Service Management tool
 names, and any other tool the preset does not name wait for a person. The community server's named
 Jira Service Management reads (for example `jira_get_service_desk_queues`) are allowed, while
